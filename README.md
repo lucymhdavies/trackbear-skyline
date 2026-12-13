@@ -1,14 +1,14 @@
 # Writing Skyline
 
-Static browser prototype. Import a TrackBear progress export ZIP or JSON, choose a project/year/cutoff and square-root or raw heights, and download an STL. Monday–Sunday weeks. The preview parses the exact exported STL bytes.
+Static browser prototype. Import a TrackBear progress export ZIP or JSON, choose a project/year/cutoff and square-root or raw heights, and download an STL. Choose daily towers or weekly totals, starting weeks on Monday, Sunday or 1 January. Both height curves default to 25 mm at 1,000 words. Tower width, spacing and lettering affect the print. Colours, gradients and outlines are preview settings. The preview parses the exact exported STL bytes.
 
-Import and geometry generation run locally in a Web Worker. No export is uploaded or persisted. The initial dataset is synthetic.
+Import and geometry generation run locally in a Web Worker. No export is uploaded or persisted. Preferences are saved in local storage. The initial dataset is synthetic.
 
 Run `npm ci`, `npm run dev`. Validate with `npm test`; build with `npm run build`. Deploy the `dist` directory as static assets. No backend or environment variables required.
 
-STL coordinates are millimetres. Models contain intersecting closed solids; inspect and repair/union in a slicer if required before printing. Browser preview is not a printability guarantee.
+STL coordinates are millimetres. Manifold joins the towers and base into a solid and adds raised lettering or cuts inset lettering. Check the displayed dimensions and inspect the STL in a slicer before printing. Browser preview is not a printability guarantee.
 
-Inspired by github/gh-skyline. Uses Three.js, fflate, Mona Sans and the bundled Helvetiker font; font licences are included in public/.
+Inspired by github/gh-skyline. Uses Three.js, Manifold, fflate, Mona Sans and the bundled Helvetiker font; font licences are included in public/.
 
 ## Netlify
 

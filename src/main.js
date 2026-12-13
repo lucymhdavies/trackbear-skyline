@@ -1,60 +1,468 @@
+import { colourModel, drawOutlines } from './viewer.js';
 import './style.css';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { sampleData, summarize } from './data.js';
-const $ = id => document.getElementById(id), worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }); let seq = 0; const jobs = new Map();
-worker.onmessage = ({ data }) => { const j = jobs.get(data.id); if (j) { jobs.delete(data.id); data.error ? j.reject(Error(data.error)) : j.resolve(data.result); } };
-worker.onerror = () => { for (const j of jobs.values()) j.reject(Error('The model generator stopped. Please refresh and try again.')); jobs.clear(); };
-function job(data) { return new Promise((resolve, reject) => { const id = ++seq; jobs.set(id, { resolve, reject }); worker.postMessage({ ...data, id }, data.bytes ? [data.bytes] : []); }); }
-let data = sampleData(), isSample = true, summary, stlBuffer, revision = 0, timer, mesh, downloadURL, renderer, camera, controls, scene;
+const $ = (id) => document.getElementById(id),
+    worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+let seq = 0;
+const jobs = new Map();
+worker.onmessage = ({ data }) => {
+    const j = jobs.get(data.id);
+    if (j) {
+        jobs.delete(data.id);
+        data.error ? j.reject(Error(data.error)) : j.resolve(data.result);
+    }
+};
+worker.onerror = () => {
+    for (const j of jobs.values())
+        j.reject(Error('The model generator stopped. Please refresh and try again.'));
+    jobs.clear();
+};
+function job(data) {
+    return new Promise((resolve, reject) => {
+        const id = ++seq;
+        jobs.set(id, { resolve, reject });
+        worker.postMessage({ ...data, id }, data.bytes ? [data.bytes] : []);
+    });
+}
+let data = sampleData(),
+    isSample = true,
+    summary,
+    stlBuffer,
+    revision = 0,
+    timer,
+    mesh,
+    downloadURL,
+    renderer,
+    camera,
+    controls,
+    scene;
 const today = new Date().toLocaleDateString('en-CA');
-const fontPromise = fetch('./model-font.json').then(r => { if (!r.ok) throw Error('The model font could not load. Please refresh.'); return r.json(); });
+const fontPromise = fetch('./model-font.json').then((r) => {
+    if (!r.ok) throw Error('The model font could not load. Please refresh.');
+    return r.json();
+});
 try {
-    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true }); renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0xffffff, 0); renderer.outputColorSpace = THREE.SRGBColorSpace; $('viewport').prepend(renderer.domElement); renderer.domElement.setAttribute('aria-label', 'Interactive preview of the downloadable STL model'); renderer.domElement.setAttribute('role', 'img');
-    scene = new THREE.Scene(); scene.add(new THREE.HemisphereLight(0xffffff, 0xb1afd0, 2.7)); const light = new THREE.DirectionalLight(0xffffff, 3.2); light.position.set(-35, -60, 110); scene.add(light); const fill = new THREE.DirectionalLight(0xffffff, 1); fill.position.set(70, 50, 40); scene.add(fill);
-    camera = new THREE.PerspectiveCamera(32, 1, .1, 1500); camera.up.set(0, 0, 1); controls = new OrbitControls(camera, renderer.domElement); controls.enableDamping = true; controls.minDistance = 25; controls.maxDistance = 500; controls.maxPolarAngle = Math.PI * .88;
-    new ResizeObserver(() => { const { width, height } = $('viewport').getBoundingClientRect(); renderer.setSize(width, height); camera.aspect = width / height; camera.updateProjectionMatrix(); }).observe($('viewport'));
-    renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
-} catch (e) { showError('3D preview needs WebGL in your browser. You can still generate and download an STL.'); }
-function reset() { if (!camera || !summary) return; const width = (summary.weeks + 4) * 2.5; const distance = Math.max(width * .95 / camera.aspect, 75); camera.position.set(width * .65, -distance, Math.max(48, distance * .6)); controls.target.set(width / 2, 13, 1); controls.update(); }
+    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.setClearColor(0xffffff, 0);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    $('viewport').prepend(renderer.domElement);
+    renderer.domElement.setAttribute('aria-label', 'Interactive preview of the downloadable STL model');
+    renderer.domElement.setAttribute('role', 'img');
+    scene = new THREE.Scene();
+    scene.add(new THREE.HemisphereLight(0xffffff, 0xb1afd0, 2.7));
+    const light = new THREE.DirectionalLight(0xffffff, 3.2);
+    light.position.set(-35, -60, 110);
+    scene.add(light);
+    const fill = new THREE.DirectionalLight(0xffffff, 1);
+    fill.position.set(70, 50, 40);
+    scene.add(fill);
+    camera = new THREE.PerspectiveCamera(32, 1, 0.1, 1500);
+    camera.up.set(0, 0, 1);
+    controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.minDistance = 25;
+    controls.maxDistance = 500;
+    controls.maxPolarAngle = Math.PI * 0.88;
+    new ResizeObserver(() => {
+        const { width, height } = $('viewport').getBoundingClientRect();
+        renderer.setSize(width, height);
+        camera.aspect = width / height;
+        camera.updateProjectionMatrix();
+        reset();
+    }).observe($('viewport'));
+    renderer.setAnimationLoop(() => {
+        controls.update();
+        renderer.render(scene, camera);
+    });
+} catch (e) {
+    showError('3D preview needs WebGL in your browser. You can still generate and download an STL.');
+}
+function reset() {
+    if (!camera || !model) return;
+    const { width, depth, height } = model;
+    const distance = Math.max(((width + depth * 0.2) * 1.95) / camera.aspect, 2.2 * height + depth);
+    camera.far = distance * 12;
+    camera.updateProjectionMatrix();
+    controls.maxDistance = distance * 6;
+    camera.position.set(width * 0.65, -distance * 0.86, distance * 0.55);
+    controls.target.set(width / 2, depth / 2, height / 2 - 10);
+    controls.update();
+}
 $('reset').onclick = reset;
-function showError(message) { $('error').textContent = message; $('error').hidden = false; }
-function clearError() { $('error').hidden = true; }
+function showError(message) {
+    $('error').textContent = message;
+    $('error').hidden = false;
+}
+function clearError() {
+    if (!scene)
+        showError('3D preview needs WebGL in your browser. You can still generate and download an STL.');
+    else $('error').hidden = true;
+}
 function options() {
-    $('project').replaceChildren(); for (const p of data.projects) { $('project').add(new Option(p.title, p.id)); } if (data.projects.length > 1) $('project').add(new Option('All projects', 'all'));
+    $('project').replaceChildren();
+    for (const p of data.projects) {
+        $('project').add(new Option(p.title, p.id));
+    }
+    if (data.projects.length > 1) $('project').add(new Option('All projects', 'all'));
     projectChanged();
 }
 function projectChanged() {
-    const p = data.projects.find(p => p.id === $('project').value); $('title').value = p ? p.title.slice(0, 36) : 'All writing';
-    const years = [...new Set(data.tallies.filter(t => $('project').value === 'all' || t.workId === $('project').value).map(t => t.date.slice(0, 4)))].sort().reverse(); $('year').replaceChildren(...years.map(y => new Option(y, y)));
-    const current = String(new Date().getFullYear()); if (years.includes(current)) $('year').value = current; setCutoff(); update(true);
+    pinned.clear();
+    const p = data.projects.find((p) => p.id === $('project').value);
+    $('title').value = p ? p.title.slice(0, 36) : 'All writing';
+    const years = [
+        ...new Set(
+            data.tallies
+                .filter((t) => $('project').value === 'all' || t.workId === $('project').value)
+                .map((t) => t.date.slice(0, 4)),
+        ),
+    ]
+        .sort()
+        .reverse();
+    $('year').replaceChildren(...years.map((y) => new Option(y, y)));
+    const current = String(new Date().getFullYear());
+    if (years.includes(current)) $('year').value = current;
+    setCutoff();
+    update(true);
 }
-function setCutoff() { const y = $('year').value; const latest = data.tallies.filter(t => (t.workId === $('project').value || $('project').value === 'all') && t.date.startsWith(y) && t.date <= today).map(t => t.date).sort().at(-1); $('cutoff').value = latest || `${y}-12-31`; $('cutoff').max = today; $('cutoff').min = `${y}-01-01`; }
+let model, hovered;
+const pinned = new Set();
+function setCutoff() {
+    const year = $('year').value;
+    const last = year + '-12-31';
+    const cutoff = $('cutoff');
+    cutoff.min = year + '-01-01';
+    cutoff.max = last < today ? last : today;
+    $('custom').hidden = $('range').value !== 'Custom';
+    if (!$('custom').hidden) cutoff.value = preferences.dates?.[year] || cutoff.max;
+    if ($('range').value === 'Entire year') cutoff.value = last;
+    else if ($('custom').hidden || !cutoff.value || !cutoff.validity.valid) cutoff.value = cutoff.max;
+}
+function highlight() {
+    const mode = $('outlines').value;
+    const dates = mode === 'Always' ? pinned : new Set(mode === 'Off' ? [] : [hovered]);
+    const indices = [];
+    for (const [index, day] of summary.days.entries()) {
+        if (dates.has(day.date)) indices.push(model.weekly ? day.week : index);
+    }
+    drawOutlines(mesh, model, indices);
+}
 function renderCalendar() {
-    const c = $('calendar'); c.replaceChildren(); c.style.gridTemplateColumns = `repeat(${summary.weeks},minmax(0,1fr))`; const grid = new Map(summary.days.map(d => [`${d.week}/${d.day}`, d]));
-    for (let w = 0; w < summary.weeks; w++)for (let day = 0; day < 7; day++) { const d = grid.get(`${w}/${day}`); if (!d) { const blank = document.createElement('span'); c.append(blank); continue; } const b = document.createElement('button'); b.type = 'button'; b.setAttribute('aria-label', `${d.date}: ${d.words.toLocaleString()} words`); b.title = `${d.date}: ${d.words.toLocaleString()} words`; if (d.words) { const level = .22 + .78 * Math.sqrt(d.words / summary.peak.words); b.style.background = `rgba(104,97,245,${level})`; } const inspect = () => { $('day-detail').textContent = `${new Date(d.date + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} · ${d.words.toLocaleString()} words${!d.logged ? ' · no entry' : ''}`; }; b.onmouseenter = inspect; b.onfocus = inspect; b.onclick = inspect; c.append(b); }
+    const chart = $('calendar');
+    chart.replaceChildren();
+    hovered = null;
+    const always = $('outlines').value === 'Always';
+    $('hint').textContent = always
+        ? 'Select dates to pin or remove outlines.'
+        : 'Flat days mean no words logged.';
+    $('day-detail').textContent = 'Select a day to see its words';
+    chart.style.gridTemplateColumns = 'repeat(' + summary.weeks + ', minmax(9px,1fr))';
+    for (const day of summary.days) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.style.gridColumn = day.week + 1;
+        button.style.gridRow = day.day + 1;
+        const future = day.date > today;
+        const detail = future
+            ? 'Future date'
+            : day.words.toLocaleString() + ' words' + (day.logged ? '' : ' · no entry');
+        button.title = day.date + ' · ' + detail;
+        button.setAttribute('aria-label', button.title);
+        if (always) button.setAttribute('aria-pressed', pinned.has(day.date));
+        if (future) button.className = 'future';
+        if (day.words)
+            button.style.background =
+                'rgba(104,97,245,' + (0.22 + 0.78 * Math.sqrt(day.words / summary.peak.words)) + ')';
+        function inspect() {
+            hovered = day.date;
+            const week = model.weekly
+                ? ' · Week ' + model.towers[day.week].words.toLocaleString() + ' words'
+                : '';
+            $('day-detail').textContent = button.title + week;
+            if (!always) highlight();
+        }
+        function clear() {
+            if (hovered === day.date) {
+                hovered = null;
+                if (!always) highlight();
+            }
+        }
+        button.onmouseenter = button.onfocus = inspect;
+        button.onmouseleave = button.onblur = clear;
+        button.onclick = () => {
+            inspect();
+            if (!always) return;
+            if (pinned.has(day.date)) pinned.delete(day.date);
+            else pinned.add(day.date);
+            button.setAttribute('aria-pressed', pinned.has(day.date));
+            highlight();
+        };
+        chart.append(button);
+    }
+    highlight();
 }
+
 async function update(reframe = false) {
-    const version = ++revision; clearTimeout(timer); stlBuffer = null; $('download').disabled = true; clearError();
+    const version = ++revision;
+    clearTimeout(timer);
+    stlBuffer = null;
+    $('download').disabled = true;
+    clearError();
     try {
-        if (!$('cutoff').value) throw Error('Choose a cutoff date.'); if ($('cutoff').value > today) throw Error('The cutoff cannot be in the future.');
+        if (!$('cutoff').value) throw Error('Choose a cutoff date.');
+        if (!$('custom').hidden && !$('cutoff').validity.valid)
+            throw Error('Choose a date in the selected year through today.');
+        if (!$('size').validity.valid || !$('gap').validity.valid)
+            throw Error('Use a positive width and a non-negative gap in 0.1 mm steps.');
+        const mmPerWord = $('reference-height').valueAsNumber / 1000;
+        if (!(mmPerWord > 0)) throw Error('Enter a positive height at 1,000 words.');
+        const settings = {
+            size: $('size').valueAsNumber,
+            gap: $('gap').valueAsNumber,
+            mmPerWord,
+            reverse: $('direction').value === 'back',
+            weekly: $('view').value === 'Week',
+            inset: $('letters').value === 'Inset',
+            entireYear: $('range').value === 'Entire year',
+        };
+        $('direction-field').hidden = settings.weekly;
         if (!$('title').value.trim()) throw Error('Give your skyline a title.');
-        summary = summarize(data, $('project').value, Number($('year').value), $('cutoff').value);
-        const scale = document.querySelector('[name=scale]:checked').value, title = $('title').value.trim();
-        $('model-heading').textContent = title; $('period').textContent = `1 Jan – ${new Date(summary.end + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`;
-        $('total').textContent = summary.total.toLocaleString(); $('active').textContent = summary.active; $('streak').textContent = summary.longest; $('peak').textContent = `Peak: ${summary.peak.words.toLocaleString()} words`;
-        $('scale-help').textContent = scale === 'raw' ? 'Height is directly proportional to words. Twice the words, twice the height.' : 'Gives even your smallest writing days a place in the skyline.';
-        $('day-detail').textContent = 'Select a day to see its words'; renderCalendar(); $('loading').hidden = false; $('loading').textContent = 'Building your skyline…'; $('file-meta').textContent = 'Preparing your model…';
-        const font = await fontPromise; if (version !== revision) return; const result = await job({ kind: 'generate', summary, title, scale, font }); if (version !== revision) return;
+        const next = summarize(
+            data,
+            $('project').value,
+            Number($('year').value),
+            $('cutoff').value,
+            $('alignment').value,
+            today,
+        );
+        const scale = document.querySelector('[name=scale]:checked').value,
+            title = $('title').value.trim();
+        $('loading').hidden = false;
+        $('loading').textContent = 'Building your skyline…';
+        $('file-meta').textContent = 'Preparing your model…';
+        const font = await fontPromise;
+        if (version !== revision) return;
+        const result = await job({ kind: 'generate', summary: next, title, scale, font, settings });
+        if (version !== revision) return;
+        // Keep the same zoom and pan relative to the centre when the footprint changes.
+        if (camera && model && !reframe) {
+            const shift = new THREE.Vector3(
+                (result.width - model.width) / 2,
+                (result.depth - model.depth) / 2,
+                0,
+            );
+            camera.position.add(shift);
+            controls.target.add(shift);
+        }
+        reframe ||= !model;
+        summary = next;
+        model = result;
+        $('caption').textContent =
+            $('alignment').value.toUpperCase() + ' START · ONE TOWER PER ' + $('view').value.toUpperCase();
+        $('model-heading').textContent = title;
+        $('period').textContent = settings.entireYear
+            ? $('year').value
+            : `1 Jan – ${new Date(summary.end + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`;
+        $('total').textContent = summary.total.toLocaleString();
+        $('active').textContent = summary.active;
+        $('streak').textContent = summary.longest;
+        $('peak').textContent = `Peak: ${summary.peak.words.toLocaleString()} words`;
+        const exampleHeight = mmPerWord * (scale === 'sqrt' ? 2000 : 4000);
+        $('height-note').textContent = '4,000 words = ' + Number(exampleHeight.toPrecision(10)) + ' mm';
+        $('scale-help').textContent =
+            scale === 'raw'
+                ? 'Twice the words, twice the height.'
+                : 'Square-root scaling gives smaller counts more height and compresses larger counts relative to 1,000 words.';
         stlBuffer = result.buffer;
-        if (scene) { const geo = new STLLoader().parse(stlBuffer); if (mesh) { scene.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); } mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x8175ea, roughness: .62, metalness: .05 })); scene.add(mesh); if (reframe) reset(); }
-        $('loading').hidden = true; $('download').disabled = false; $('file-meta').textContent = `${(stlBuffer.byteLength / 1e6).toFixed(2)} MB · ${result.triangles.toLocaleString()} triangles · millimetres`;
-    } catch (e) { if (version !== revision) return; showError(e.message); $('loading').hidden = true; $('file-meta').textContent = 'Check the settings above.'; if (mesh) { scene.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); mesh = null; } }
+        if (scene) {
+            const geo = new STLLoader().parse(stlBuffer);
+            if (mesh) {
+                drawOutlines(mesh, model, []);
+                scene.remove(mesh);
+                mesh.geometry.dispose();
+                mesh.material.dispose();
+            }
+            mesh = new THREE.Mesh(
+                geo,
+                new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.05 }),
+            );
+            scene.add(mesh);
+            colourModel(mesh, model);
+            if (reframe) reset();
+        }
+        renderCalendar();
+        const dimensions = [model.width, model.printDepth, model.height]
+            .map((n) => Number(n.toFixed(2)))
+            .join(' × ');
+        $('loading').hidden = true;
+        $('download').disabled = false;
+        $('file-meta').textContent =
+            `${dimensions} mm · ${(stlBuffer.byteLength / 1e6).toFixed(2)} MB · ${result.triangles.toLocaleString()} triangles`;
+    } catch (e) {
+        if (version !== revision) return;
+        showError(e.message);
+        $('loading').hidden = true;
+        $('file-meta').textContent = 'Check the settings above.';
+        if (mesh) {
+            drawOutlines(mesh, model, []);
+            scene.remove(mesh);
+            mesh.geometry.dispose();
+            mesh.material.dispose();
+            mesh = null;
+        }
+    }
 }
-async function importFile(file) { if (!file) return; clearError(); if (file.size > 20_000_000) { showError('Please choose an export smaller than 20 MB.'); return; } $('source').textContent = 'Reading your export…'; try { const bytes = await file.arrayBuffer(); const imported = await job({ kind: 'import', bytes, name: file.name }); data = imported; isSample = false; $('source').textContent = file.name; $('sample-badge').hidden = true; options(); } catch (e) { showError(e.message); $('source').textContent = isSample ? 'Exploring sample data' : 'Previous export retained'; } $('file').value = ''; }
-$('file').onchange = e => importFile(e.target.files[0]); $('drop').ondragover = e => { e.preventDefault(); $('drop').classList.add('drag'); }; $('drop').ondragleave = () => $('drop').classList.remove('drag'); $('drop').ondrop = e => { e.preventDefault(); $('drop').classList.remove('drag'); importFile(e.dataTransfer.files[0]); };
-$('project').onchange = projectChanged; $('year').onchange = () => { setCutoff(); update(true); }; $('cutoff').onchange = () => update(true); $('title').oninput = () => { ++revision; $('download').disabled = true; clearTimeout(timer); timer = setTimeout(() => update(), 300); }; for (const radio of document.querySelectorAll('[name=scale]')) radio.onchange = () => update();
-$('sample').onclick = () => { data = sampleData(); isSample = true; $('source').textContent = 'Exploring sample data'; $('sample-badge').hidden = false; options(); };
-$('download').onclick = () => { if (!stlBuffer) return; if (downloadURL) URL.revokeObjectURL(downloadURL); downloadURL = URL.createObjectURL(new Blob([stlBuffer], { type: 'model/stl' })); const a = document.createElement('a'); a.href = downloadURL; const name = $('title').value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'writing'; a.download = `${name}-${summary.end}-${document.querySelector('[name=scale]:checked').value}.stl`; a.click(); };
+async function importFile(file) {
+    if (!file) return;
+    clearError();
+    if (file.size > 20_000_000) {
+        showError('Please choose an export smaller than 20 MB.');
+        return;
+    }
+    $('source').textContent = 'Reading your export…';
+    try {
+        const bytes = await file.arrayBuffer();
+        const imported = await job({ kind: 'import', bytes, name: file.name });
+        data = imported;
+        isSample = false;
+        $('source').textContent = file.name;
+        $('sample-badge').hidden = true;
+        options();
+    } catch (e) {
+        showError(e.message);
+        $('source').textContent = isSample ? 'Exploring sample data' : 'Previous export retained';
+    }
+    $('file').value = '';
+}
+$('file').onchange = (e) => importFile(e.target.files[0]);
+$('drop').ondragover = (e) => {
+    e.preventDefault();
+    $('drop').classList.add('drag');
+};
+$('drop').ondragleave = () => $('drop').classList.remove('drag');
+$('drop').ondrop = (e) => {
+    e.preventDefault();
+    $('drop').classList.remove('drag');
+    importFile(e.dataTransfer.files[0]);
+};
+$('project').onchange = projectChanged;
+$('year').onchange = () => {
+    setCutoff();
+    update(true);
+};
+$('cutoff').onchange = () => update(true);
+$('title').oninput = () => {
+    ++revision;
+    $('download').disabled = true;
+    clearTimeout(timer);
+    timer = setTimeout(() => update(), 300);
+};
+for (const radio of document.querySelectorAll('[name=scale]'))
+    radio.onchange = () => {
+        update(true);
+    };
+for (const id of ['view', 'alignment', 'letters', 'direction']) {
+    $(id).onchange = () => update(id === 'view' || (id === 'alignment' && $('view').value === 'Week'));
+}
+for (const id of ['gap', 'size', 'reference-height'])
+    $(id).oninput = () => {
+        ++revision;
+        $('download').disabled = true;
+        clearTimeout(timer);
+        timer = setTimeout(() => update(id === 'reference-height'), 300);
+    };
+$('range').onchange = () => {
+    setCutoff();
+    update(true);
+};
+$('outlines').onchange = () => {
+    if (summary) renderCalendar();
+};
+for (const id of ['gradient', 'base', 'first', 'last', 'base-colour']) {
+    $(id).oninput = () => colourModel(mesh, model);
+}
+const preferenceKey = 'writing-skyline.preferences.v1';
+const preferences = {};
+try {
+    const saved = JSON.parse(localStorage.getItem(preferenceKey));
+    if (saved && typeof saved === 'object') Object.assign(preferences, saved);
+} catch {
+    /* Storage may be disabled. */
+}
+
+function savePreference(key, value) {
+    preferences[key] = value;
+    try {
+        localStorage.setItem(preferenceKey, JSON.stringify(preferences));
+    } catch {
+        /* Continue using the current session settings. */
+    }
+}
+
+// Previous versions stored the shared scale in millimetres per word.
+const previousHeight = Number(preferences['mm-per-word']) * 1000;
+if (!preferences['reference-height'] && previousHeight > 0 && Number.isFinite(previousHeight)) {
+    preferences['reference-height'] = String(Number(previousHeight.toPrecision(12)));
+}
+
+for (const key of [
+    'range',
+    'view',
+    'alignment',
+    'direction',
+    'size',
+    'gap',
+    'reference-height',
+    'letters',
+    'outlines',
+    'gradient',
+    'base',
+    'first',
+    'last',
+    'base-colour',
+]) {
+    const input = $(key);
+    const initial = input.value;
+    if (typeof preferences[key] === 'string') input.value = preferences[key];
+    if (!input.value || !input.validity.valid) input.value = initial;
+    input.addEventListener('input', () => {
+        if (input.validity.valid && (key !== 'reference-height' || input.valueAsNumber > 0))
+            savePreference(key, input.value);
+    });
+}
+for (const radio of document.querySelectorAll('[name=scale]')) {
+    if (preferences.scale === radio.value) radio.checked = true;
+    radio.addEventListener('change', () => savePreference('scale', radio.value));
+}
+$('cutoff').addEventListener('change', () => {
+    if ($('cutoff').value && $('cutoff').validity.valid) {
+        savePreference('dates', { ...preferences.dates, [$('year').value]: $('cutoff').value });
+    }
+});
+colourModel();
+$('sample').onclick = () => {
+    data = sampleData();
+    isSample = true;
+    $('source').textContent = 'Exploring sample data';
+    $('sample-badge').hidden = false;
+    options();
+};
+$('download').onclick = () => {
+    if (!stlBuffer) return;
+    if (downloadURL) URL.revokeObjectURL(downloadURL);
+    downloadURL = URL.createObjectURL(new Blob([stlBuffer], { type: 'model/stl' }));
+    const a = document.createElement('a');
+    a.href = downloadURL;
+    const name =
+        $('title')
+            .value.toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-|-$/g, '') || 'writing';
+    a.download = `${name}-${summary.end}-${document.querySelector('[name=scale]:checked').value}.stl`;
+    a.click();
+};
 options();

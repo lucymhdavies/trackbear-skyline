@@ -1,6 +1,182 @@
-import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import { validate, summarize, readExport } from '../src/data.js'; import { generateModel } from '../src/model.js'; import { STLLoader } from 'three/addons/loaders/STLLoader.js';
-const rows = [{ id: 1, state: 'active', date: '2024-01-01', measure: 'word', count: 100, workId: 1 }, { id: 2, state: 'active', date: '2024-01-01', measure: 'word', count: 300, workId: 1 }, { id: 3, state: 'active', date: '2024-01-07', measure: 'word', count: 1600, workId: 1 }, { id: 4, state: 'active', date: '2024-01-08', measure: 'word', count: 0, workId: 1 }, { id: 5, state: 'active', date: '2024-02-29', measure: 'word', count: 50, workId: 2 }]; const data = validate({ projects: [{ id: 1, title: 'One' }, { id: 2, title: 'Two' }], tallies: rows });
-test('sums sessions, filters project and cutoff, preserves Monday alignment and zero entries', () => { const s = summarize(data, '1', 2024, '2024-02-29'); assert.equal(s.total, 2000); assert.equal(s.active, 2); assert.equal(s.days[0].day, 0); assert.equal(s.days[6].day, 6); assert.equal(s.days[7].week, 1); assert.equal(s.days[7].logged, true); assert.equal(s.days[1].logged, false); assert.equal(s.end, '2024-01-08'); });
-test('supports leap days without double-counting other export sections', () => { const s = summarize(data, 'all', 2024, '2024-02-29'); assert.equal(s.days.length, 60); assert.equal(s.total, 2050); });
-test('rejects invalid and duplicate word records', () => { assert.throws(() => validate({ projects: [], tallies: [...rows, rows[0]] }), /Duplicate/); assert.throws(() => validate({ projects: [], tallies: [{ ...rows[0], count: -2 }] }), /Negative/); });
-test('binary STL has finite coordinates, readable geometry and correct linear and square-root peaks', () => { const font = JSON.parse(fs.readFileSync('public/model-font.json')); const s = summarize(data, '1', 2024, '2024-01-08'); for (const mode of ['sqrt', 'raw']) { const m = generateModel(s, 'Test', mode, font); assert.equal(m.buffer.byteLength, 84 + 50 * m.triangles); const geo = new STLLoader().parse(m.buffer); geo.computeBoundingBox(); assert.equal(geo.boundingBox.max.z, 25); assert.equal(geo.boundingBox.min.z, -10); assert.ok([...geo.attributes.position.array].every(Number.isFinite)); const pos = geo.attributes.position; let lowPeak = 0; for (let i = 0; i < pos.count; i++)if (pos.getX(i) >= 5 && pos.getX(i) <= 7.5 && pos.getY(i) >= 5 && pos.getY(i) <= 7.5) lowPeak = Math.max(lowPeak, pos.getZ(i)); assert.ok(Math.abs(lowPeak - (mode === 'raw' ? 6.25 : 13.75)) < .001); geo.dispose(); } });
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { validate, summarize, readExport } from '../src/data.js';
+import { generateModel } from '../src/model.js';
+import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+const rows = [
+    { id: 1, state: 'active', date: '2024-01-01', measure: 'word', count: 100, workId: 1 },
+    { id: 2, state: 'active', date: '2024-01-01', measure: 'word', count: 300, workId: 1 },
+    { id: 3, state: 'active', date: '2024-01-07', measure: 'word', count: 1600, workId: 1 },
+    { id: 4, state: 'active', date: '2024-01-08', measure: 'word', count: 0, workId: 1 },
+    { id: 5, state: 'active', date: '2024-02-29', measure: 'word', count: 50, workId: 2 },
+];
+const data = validate({
+    projects: [
+        { id: 1, title: 'One' },
+        { id: 2, title: 'Two' },
+    ],
+    tallies: rows,
+});
+test('sums sessions, filters project and cutoff, preserves Monday alignment and zero entries', () => {
+    const s = summarize(data, '1', 2024, '2024-02-29');
+    assert.equal(s.total, 2000);
+    assert.equal(s.active, 2);
+    assert.equal(s.days[0].day, 0);
+    assert.equal(s.days[6].day, 6);
+    assert.equal(s.days[7].week, 1);
+    assert.equal(s.days[7].logged, true);
+    assert.equal(s.days[1].logged, false);
+    assert.equal(s.end, '2024-02-29');
+});
+test('supports leap days without double-counting other export sections', () => {
+    const s = summarize(data, 'all', 2024, '2024-02-29');
+    assert.equal(s.days.length, 60);
+    assert.equal(s.total, 2050);
+});
+test('rejects invalid and duplicate word records', () => {
+    assert.throws(() => validate({ projects: [], tallies: [...rows, rows[0]] }), /Duplicate/);
+    assert.throws(() => validate({ projects: [], tallies: [{ ...rows[0], count: -2 }] }), /Negative/);
+});
+test('binary STL has finite coordinates, readable geometry and correct linear and square-root peaks', async () => {
+    const font = JSON.parse(fs.readFileSync('public/model-font.json'));
+    const s = summarize(data, '1', 2024, '2024-01-08');
+    for (const mode of ['sqrt', 'raw']) {
+        const m = await generateModel(s, 'Test', mode, font);
+        assert.equal(m.buffer.byteLength, 84 + 50 * m.triangles);
+        const geo = new STLLoader().parse(m.buffer);
+        geo.computeBoundingBox();
+        assert.ok(
+            Math.abs(geo.boundingBox.max.z - (mode === 'raw' ? 40 : Math.sqrt(1600 * 1000) * 0.025)) < 0.001,
+        );
+        assert.equal(geo.boundingBox.min.z, -10);
+        assert.ok([...geo.attributes.position.array].every(Number.isFinite));
+        const pos = geo.attributes.position;
+        let lowPeak = 0;
+        for (let i = 0; i < pos.count; i++)
+            if (pos.getX(i) >= 5 && pos.getX(i) <= 7.5 && pos.getY(i) >= 5 && pos.getY(i) <= 7.5)
+                lowPeak = Math.max(lowPeak, pos.getZ(i));
+        assert.ok(Math.abs(lowPeak - (mode === 'raw' ? 10 : Math.sqrt(400 * 1000) * 0.025)) < 0.001);
+        geo.dispose();
+    }
+});
+
+import { layout } from '../src/model.js';
+import { colourModel, drawOutlines } from '../src/viewer.js';
+import { Mesh } from 'three';
+
+test('weekly grouping, partial weeks and spacing respect the requested calendar', () => {
+    const sunday = summarize(data, '1', 2024, '2024-01-08', 'Sunday');
+    const model = layout(sunday, 'raw', { size: 4, gap: 1, weekly: true });
+    assert.deepEqual(
+        model.towers.map((t) => t.words),
+        [400, 1600],
+    );
+    assert.equal(model.width, 19);
+    assert.equal(model.depth, 14);
+    assert.equal(model.towers[1].x, 10);
+    const annual = summarize(data, '1', 2024, '2024-12-31', '1 January', '2024-01-06');
+    assert.equal(annual.days.length, 366);
+    assert.equal(annual.total, 400);
+    assert.equal(annual.weeks, 53);
+    assert.equal(layout(annual, 'raw', { weekly: true }).towers[0].words, 400);
+});
+
+test('inset text, gradients and flat-day outlines use the exported mesh', async () => {
+    const summary = summarize(data, '1', 2024, '2024-03-01');
+    const font = JSON.parse(fs.readFileSync('public/model-font.json'));
+    const model = await generateModel(summary, 'Test', 'raw', font, { inset: true });
+    const geo = new STLLoader().parse(model.buffer);
+    geo.computeBoundingBox();
+    assert.equal(geo.boundingBox.min.y, 0);
+    const pos = geo.attributes.position;
+    assert.ok(
+        Array.from({ length: pos.count }, (_, i) => pos.getY(i)).some((y) => Math.abs(y - 0.65) < 0.001),
+    );
+    const mesh = new Mesh(geo);
+    const fields = {};
+    globalThis.document = {
+        getElementById: (id) => (fields[id] ??= { parentElement: {}, previousElementSibling: {} }),
+    };
+    try {
+        for (const [key, value] of Object.entries({
+            first: '#000000',
+            last: '#ffffff',
+            'base-colour': '#ff0000',
+            base: 'Separate colour',
+        })) {
+            document.getElementById(key).value = value;
+        }
+        for (const value of ['Bottom to top', 'Front to back', 'Solid']) {
+            document.getElementById('gradient').value = value;
+            colourModel(mesh, model);
+            assert.ok(geo.attributes.color.array.every(Number.isFinite));
+            assert.ok(
+                geo.attributes.color.array.some((n, i) => i % 3 === 1 && n > 0) === (value !== 'Solid'),
+            );
+        }
+        drawOutlines(mesh, model, [0, 1, 1]);
+        assert.equal(mesh.children.length, 2);
+        assert.equal(mesh.children[1].position.z, 0);
+        drawOutlines(mesh, model, []);
+        assert.equal(mesh.children.length, 0);
+    } finally {
+        delete globalThis.document;
+    }
+});
+
+test('row direction and width are independent of tower height', () => {
+    const summary = summarize(data, '1', 2024, '2024-01-08');
+    const normal = layout(summary, 'sqrt');
+    const reversed = layout(summary, 'sqrt', { size: 5, gap: 1, reverse: true });
+    assert.equal(reversed.towers[0].y, 41);
+    assert.equal(reversed.towers[6].y, 5);
+    assert.deepEqual(
+        normal.towers.map((t) => t.height),
+        reversed.towers.map((t) => t.height),
+    );
+    assert.equal(layout(summary, 'raw', { weekly: true, reverse: true }).towers[0].y, 5);
+});
+
+test('date ends at the right margin and full-year lettering is shorter', async () => {
+    const summary = summarize(data, '1', 2024, '2024-12-31');
+    const font = JSON.parse(fs.readFileSync('public/model-font.json'));
+    const lengths = [];
+    for (const entireYear of [true, false]) {
+        const result = await generateModel(summary, 'Test', 'raw', font, {
+            size: 5,
+            mmPerWord: 0.05,
+            entireYear,
+        });
+        const geo = new STLLoader().parse(result.buffer);
+        geo.computeBoundingBox();
+        assert.equal(geo.boundingBox.max.z, 80);
+        const pos = geo.attributes.position;
+        const date = [];
+        for (let i = 0; i < pos.count; i++) {
+            if (pos.getY(i) < 0 && pos.getX(i) > result.width / 2) date.push(pos.getX(i));
+        }
+        assert.ok(Math.abs(Math.max(...date) - (result.width - 3)) < 0.01);
+        lengths.push(Math.max(...date) - Math.min(...date));
+        geo.dispose();
+    }
+    assert.ok(lengths[0] < lengths[1] / 2);
+});
+
+test('the same words produce the same millimetres across ranges and weekly totals', () => {
+    const short = summarize(data, '1', 2024, '2024-01-01');
+    const long = summarize(data, '1', 2024, '2024-01-08');
+    assert.equal(layout(short, 'raw').towers[0].height, 10);
+    assert.equal(layout(long, 'raw').towers[0].height, 10);
+    assert.equal(layout(long, 'raw', { weekly: true }).towers[0].height, 50);
+    assert.equal(layout(long, 'raw', { mmPerWord: 0.01 }).height, 26);
+    const reference = { ...short, days: [{ ...short.days[0], words: 1000 }] };
+    for (const mode of ['raw', 'sqrt']) assert.equal(layout(reference, mode).towers[0].height, 25);
+    const counts = [0, 250, 1000, 4000].map((words) => ({ ...short.days[0], words }));
+    const root = layout({ ...short, days: counts }, 'sqrt');
+    assert.deepEqual(
+        root.towers.map((t) => t.height),
+        [0, 12.5, 25, 50],
+    );
+    assert.throws(() => layout(short, 'raw', { mmPerWord: 0 }), /positive/);
+});
