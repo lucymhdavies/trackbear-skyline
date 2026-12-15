@@ -102,10 +102,32 @@
                         <summary>Calendar layout</summary>
                         <div class="settings-grid">
                             <div class="field">
-                                <label for="view">View</label>
-                                <select id="view">
-                                    <option>Day</option>
-                                    <option>Week</option>
+                                <label for="period-type">Each column represents</label>
+                                <select id="period-type">
+                                    <option value="day">Day · 1 row</option>
+                                    <option value="week" selected>Week · 7 rows</option>
+                                    <option value="month">Month · 31 rows</option>
+                                    <option value="custom">Custom</option>
+                                </select>
+                            </div>
+                            <div class="field">
+                                <label for="rows">Rows per column</label>
+                                <input
+                                    id="rows"
+                                    type="number"
+                                    min="1"
+                                    max="366"
+                                    step="1"
+                                    value="19"
+                                    required
+                                />
+                            </div>
+                            <div class="field">
+                                <label for="values">Tower values</label>
+                                <select id="values">
+                                    <option value="daily">Daily words</option>
+                                    <option value="cumulative">Running total from 1 January</option>
+                                    <option value="total">Column total</option>
                                 </select>
                             </div>
                             <div class="field">
@@ -116,11 +138,13 @@
                                     <option>1 January</option>
                                 </select>
                             </div>
-                            <div class="field" id="direction-field">
-                                <label for="direction">Calendar rows, top to bottom</label>
+                            <div class="field">
+                                <label for="direction">Tower order</label>
                                 <select id="direction">
-                                    <option value="front">Front to back (from below)</option>
-                                    <option value="back">Back to front (from above)</option>
+                                    <option value="front">Front to back</option>
+                                    <option value="back">Back to front</option>
+                                    <option value="snake-front">Zigzag from front</option>
+                                    <option value="snake-back">Zigzag from back</option>
                                 </select>
                             </div>
                         </div>
@@ -129,12 +153,36 @@
                         <summary>Tower size &amp; spacing</summary>
                         <div class="settings-grid">
                             <div class="field">
+                                <label for="width-mode">Width</label>
+                                <select id="width-mode">
+                                    <option value="fixed">Fixed tower width</option>
+                                    <option value="fit">Fit to model width</option>
+                                </select>
+                            </div>
+                            <div class="field">
+                                <label for="fit-width">Overall width (mm)</label>
+                                <input id="fit-width" type="number" min="0" step="any" value="180" required />
+                            </div>
+                            <div class="field">
                                 <label for="size">Tower width (mm)</label>
                                 <input id="size" type="number" min="0.1" step="0.1" value="2.5" required />
                             </div>
                             <div class="field">
                                 <label for="gap">Gap (mm)</label>
                                 <input id="gap" type="number" min="0" step="0.1" value="0" required />
+                            </div>
+                        </div>
+                        <div class="settings-grid">
+                            <div class="field">
+                                <label for="height-mode">Height</label>
+                                <select id="height-mode">
+                                    <option value="fixed">Fixed word scale</option>
+                                    <option value="fit">Fit to maximum height</option>
+                                </select>
+                            </div>
+                            <div class="field">
+                                <label for="fit-height">Tallest tower above base (mm)</label>
+                                <input id="fit-height" type="number" min="0" step="any" value="50" required />
                             </div>
                             <div class="field">
                                 <label for="reference-height">Height at 1,000 words (mm)</label>
@@ -239,10 +287,10 @@
                         </div>
                     </div>
                     <div class="calendar-head">
-                        <span>THE DAYS THAT BUILT IT</span>
+                        <span><span id="chart-title">THE DAYS THAT BUILT IT</span></span>
                         <span id="day-detail" aria-live="polite">Select a day to see its words</span>
                     </div>
-                    <div class="chart"><div id="calendar" aria-label="Daily writing calendar"></div></div>
+                    <div class="chart"><div id="calendar" aria-label="Writing calendar"></div></div>
                     <div class="calendar-note">
                         <span><span id="hint">Flat days mean no words logged.</span></span>
                         <span id="peak"></span>
@@ -270,8 +318,8 @@
                         <span>02</span>
                         <h3>Find your perspective</h3>
                         <p>
-                            Choose a project and year. Square-root celebrates consistency; raw words puts the
-                            big days in proportion.
+                            Choose a calendar layout and daily, cumulative or column totals. Fit the model to
+                            your print bed under Tower size &amp; spacing.
                         </p>
                     </li>
                     <li>

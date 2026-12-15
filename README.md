@@ -1,6 +1,6 @@
 # Writing Skyline
 
-Static browser prototype. Import a TrackBear progress export ZIP or JSON, choose a project/year/cutoff and square-root or raw heights, and download an STL. Choose daily towers or weekly totals, starting weeks on Monday, Sunday or 1 January. Both height curves default to 25 mm at 1,000 words. Tower width, spacing and lettering affect the print. Colours, gradients and outlines are preview settings. The preview parses the exact exported STL bytes.
+Static browser prototype. Import a TrackBear progress export ZIP or JSON, choose a project/year/cutoff and square-root or raw heights, and download an STL. Choose a day, week, month or custom number of days per column. Plot daily counts, running totals from 1 January or column totals. Zigzag reverses alternate columns. Fit width includes margins and gaps. Fit height measures the tallest tower above the 10 mm base. Both height curves default to 25 mm at 1,000 words. Tower width, spacing and lettering affect the print. Colours, gradients and outlines are preview settings. The preview parses the exact exported STL bytes.
 
 Import and geometry generation run locally in a Web Worker. No export is uploaded or persisted. Preferences are saved in local storage. The initial dataset is synthetic.
 

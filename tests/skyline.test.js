@@ -180,3 +180,73 @@ test('the same words produce the same millimetres across ranges and weekly total
     );
     assert.throws(() => layout(short, 'raw', { mmPerWord: 0 }), /positive/);
 });
+
+test('calendar months preserve leap day and omit nonexistent days', () => {
+    const annual = summarize(data, 'all', 2024, '2024-12-31');
+    const month = layout(annual, 'raw', { period: 'month' });
+    assert.deepEqual([month.columns, month.rows, month.towers.length], [12, 31, 366]);
+    assert.deepEqual(
+        month.towers.slice(59, 61).map((t) => [t.column, t.row]),
+        [
+            [1, 28],
+            [2, 0],
+        ],
+    );
+    const totals = layout(annual, 'raw', { period: 'month', values: 'total' });
+    assert.equal(totals.rows, 1);
+    assert.deepEqual(
+        totals.towers.slice(0, 2).map((t) => t.words),
+        [2000, 50],
+    );
+    assert.equal(totals.towers[1].end, '2024-02-29');
+    const line = layout(annual, 'raw', { period: 'day' });
+    assert.deepEqual([line.columns, line.rows], [366, 1]);
+});
+
+test('zigzag preserves chronological plateaus, reverses only position and stops at today', () => {
+    const summary = summarize(data, 'all', 2024, '2024-01-12', 'Monday', '2024-01-08');
+    for (const reverse of [true, false]) {
+        const options = { period: 'custom', customRows: 3, values: 'cumulative', zigzag: true, reverse };
+        const { towers } = layout(summary, 'raw', options);
+        const rows = [0, 1, 2, 2, 1, 0, 0, 1, 2, 2, 1, 0];
+        assert.deepEqual(
+            towers.map((t) => t.row),
+            rows.map((r) => (reverse ? 2 - r : r)),
+        );
+        assert.deepEqual(
+            towers.map((t) => t.words),
+            [400, 400, 400, 400, 400, 400, 2000, 2000, 0, 0, 0, 0],
+        );
+        assert.equal(towers[7].daily, 0);
+        assert.equal(towers[8].future, true);
+    }
+    assert.throws(() => layout(summary, 'raw', { period: 'custom', customRows: 1.5 }), /whole number/);
+    assert.throws(() => layout(summary, 'raw', { period: 'day', gap: 2, fitWidth: 30 }), /more width/);
+});
+
+test('fitted STL includes the margins, gaps and base in its dimensions', async () => {
+    const summary = summarize(data, 'all', 2024, '2024-12-31');
+    const font = JSON.parse(fs.readFileSync('public/model-font.json'));
+    for (const period of ['day', 'custom', 'month', 'week']) {
+        const settings = {
+            period,
+            customRows: 19,
+            values: 'cumulative',
+            zigzag: true,
+            fitWidth: 180,
+            fitHeight: 50,
+            gap: 0.1,
+            inset: true,
+            entireYear: true,
+        };
+        const result = await generateModel(summary, 'Test', 'sqrt', font, settings);
+        const geo = new STLLoader().parse(result.buffer);
+        geo.computeBoundingBox();
+        const { min, max } = geo.boundingBox;
+        assert.equal(max.x - min.x, 180);
+        assert.equal(max.z - min.z, 60);
+        assert.ok(Math.abs(max.y - min.y - result.depth) < 0.001);
+        assert.ok(Math.abs(result.towers[0].height - 50 * Math.sqrt(400 / 2050)) < 0.001);
+        geo.dispose();
+    }
+});

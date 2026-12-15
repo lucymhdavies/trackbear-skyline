@@ -84,11 +84,11 @@ try {
 function reset() {
     if (!camera || !model) return;
     const { width, depth, height } = model;
-    const distance = Math.max(((width + depth * 0.2) * 1.95) / camera.aspect, 2.2 * height + depth);
+    const distance = Math.max(((width + depth * 0.2) * 1.95) / camera.aspect, 2.2 * height + 1.65 * depth);
     camera.far = distance * 12;
     camera.updateProjectionMatrix();
     controls.maxDistance = distance * 6;
-    camera.position.set(width * 0.65, -distance * 0.86, distance * 0.55);
+    camera.position.set(width * 0.65, depth / 2 - distance * 0.86, height / 2 - 10 + distance * 0.55);
     controls.target.set(width / 2, depth / 2, height / 2 - 10);
     controls.update();
 }
@@ -144,10 +144,14 @@ function setCutoff() {
 }
 function highlight() {
     const mode = $('outlines').value;
-    const dates = mode === 'Always' ? pinned : new Set(mode === 'Off' ? [] : [hovered]);
     const indices = [];
-    for (const [index, day] of summary.days.entries()) {
-        if (dates.has(day.date)) indices.push(model.weekly ? day.week : index);
+    for (const [index, tower] of model.towers.entries()) {
+        if (
+            (mode === 'Always' && pinned.has(tower.date)) ||
+            (mode === 'On chart hover' && hovered === tower.date)
+        ) {
+            indices.push(index);
+        }
     }
     drawOutlines(mesh, model, indices);
 }
@@ -156,37 +160,45 @@ function renderCalendar() {
     chart.replaceChildren();
     hovered = null;
     const always = $('outlines').value === 'Always';
-    $('hint').textContent = always
-        ? 'Select dates to pin or remove outlines.'
-        : 'Flat days mean no words logged.';
-    $('day-detail').textContent = 'Select a day to see its words';
-    chart.style.gridTemplateColumns = 'repeat(' + summary.weeks + ', minmax(9px,1fr))';
-    for (const day of summary.days) {
+    const total = model.values === 'total';
+    const cumulative = model.values === 'cumulative';
+    $('chart-title').textContent = total ? 'COLUMN TOTALS' : 'THE DAYS THAT BUILT IT';
+    $('hint').textContent =
+        (always ? 'Select to pin or remove outlines. ' : '') +
+        (model.rows > 1 ? 'Viewed from above · front edge at bottom' : '');
+    $('day-detail').textContent = total
+        ? 'Select a column to see its total'
+        : 'Select a day to see its words';
+    chart.style.setProperty('--columns', model.columns);
+    chart.style.setProperty('--rows', model.rows);
+    for (const tower of model.towers) {
         const button = document.createElement('button');
         button.type = 'button';
-        button.style.gridColumn = day.week + 1;
-        button.style.gridRow = day.day + 1;
-        const future = day.date > today;
-        const detail = future
-            ? 'Future date'
-            : day.words.toLocaleString() + ' words' + (day.logged ? '' : ' · no entry');
-        button.title = day.date + ' · ' + detail;
+        button.style.gridColumn = tower.column + 1;
+        button.style.gridRow = model.rows - tower.row;
+        const range = tower.date === tower.end ? tower.date : tower.date + ' – ' + tower.end;
+        let detail = tower.words.toLocaleString() + ' words';
+        if (cumulative)
+            detail =
+                tower.daily.toLocaleString() +
+                ' words that day · ' +
+                tower.words.toLocaleString() +
+                ' to date';
+        if (model.values === 'daily' && !tower.logged) detail += ' · no entry';
+        button.title = range + ' · ' + (tower.future ? 'Future date' : detail);
         button.setAttribute('aria-label', button.title);
-        if (always) button.setAttribute('aria-pressed', pinned.has(day.date));
-        if (future) button.className = 'future';
-        if (day.words)
+        if (always) button.setAttribute('aria-pressed', pinned.has(tower.date));
+        if (tower.future) button.className = 'future';
+        if (tower.words)
             button.style.background =
-                'rgba(104,97,245,' + (0.22 + 0.78 * Math.sqrt(day.words / summary.peak.words)) + ')';
+                'rgba(104,97,245,' + (0.22 + 0.78 * Math.sqrt(tower.words / model.peak)) + ')';
         function inspect() {
-            hovered = day.date;
-            const week = model.weekly
-                ? ' · Week ' + model.towers[day.week].words.toLocaleString() + ' words'
-                : '';
-            $('day-detail').textContent = button.title + week;
+            hovered = tower.date;
+            $('day-detail').textContent = button.title;
             if (!always) highlight();
         }
         function clear() {
-            if (hovered === day.date) {
+            if (hovered === tower.date) {
                 hovered = null;
                 if (!always) highlight();
             }
@@ -196,9 +208,9 @@ function renderCalendar() {
         button.onclick = () => {
             inspect();
             if (!always) return;
-            if (pinned.has(day.date)) pinned.delete(day.date);
-            else pinned.add(day.date);
-            button.setAttribute('aria-pressed', pinned.has(day.date));
+            if (pinned.has(tower.date)) pinned.delete(tower.date);
+            else pinned.add(tower.date);
+            button.setAttribute('aria-pressed', pinned.has(tower.date));
             highlight();
         };
         chart.append(button);
@@ -206,6 +218,39 @@ function renderCalendar() {
     highlight();
 }
 
+function readSettings() {
+    const period = $('period-type').value;
+    const values = $('values').value;
+    const customRows = $('rows').valueAsNumber;
+    const direction = $('direction').value;
+    const fitWidth = $('width-mode').value === 'fit';
+    const fitHeight = $('height-mode').value === 'fit';
+    const single = period === 'day' || values === 'total' || (period === 'custom' && customRows === 1);
+    $('direction').parentElement.hidden = single;
+    $('alignment').parentElement.hidden = period !== 'week';
+    $('rows').parentElement.hidden = period !== 'custom';
+    $('size').parentElement.hidden = fitWidth;
+    $('fit-width').parentElement.hidden = !fitWidth;
+    $('reference-height').parentElement.hidden = fitHeight;
+    $('fit-height').parentElement.hidden = !fitHeight;
+    if ((!fitWidth && !$('size').validity.valid) || !$('gap').validity.valid) {
+        throw Error('Use a positive width and a non-negative gap in 0.1 mm steps.');
+    }
+    return {
+        period,
+        values,
+        customRows,
+        size: $('size').valueAsNumber,
+        gap: $('gap').valueAsNumber,
+        fitWidth: fitWidth ? $('fit-width').valueAsNumber : null,
+        fitHeight: fitHeight ? $('fit-height').valueAsNumber : null,
+        mmPerWord: $('reference-height').valueAsNumber / 1000,
+        reverse: direction.endsWith('back'),
+        zigzag: direction.startsWith('snake'),
+        inset: $('letters').value === 'Inset',
+        entireYear: $('range').value === 'Entire year',
+    };
+}
 async function update(reframe = false) {
     const version = ++revision;
     clearTimeout(timer);
@@ -216,20 +261,7 @@ async function update(reframe = false) {
         if (!$('cutoff').value) throw Error('Choose a cutoff date.');
         if (!$('custom').hidden && !$('cutoff').validity.valid)
             throw Error('Choose a date in the selected year through today.');
-        if (!$('size').validity.valid || !$('gap').validity.valid)
-            throw Error('Use a positive width and a non-negative gap in 0.1 mm steps.');
-        const mmPerWord = $('reference-height').valueAsNumber / 1000;
-        if (!(mmPerWord > 0)) throw Error('Enter a positive height at 1,000 words.');
-        const settings = {
-            size: $('size').valueAsNumber,
-            gap: $('gap').valueAsNumber,
-            mmPerWord,
-            reverse: $('direction').value === 'back',
-            weekly: $('view').value === 'Week',
-            inset: $('letters').value === 'Inset',
-            entireYear: $('range').value === 'Entire year',
-        };
-        $('direction-field').hidden = settings.weekly;
+        const settings = readSettings();
         if (!$('title').value.trim()) throw Error('Give your skyline a title.');
         const next = summarize(
             data,
@@ -262,7 +294,12 @@ async function update(reframe = false) {
         summary = next;
         model = result;
         $('caption').textContent =
-            $('alignment').value.toUpperCase() + ' START · ONE TOWER PER ' + $('view').value.toUpperCase();
+            model.columns +
+            (model.columns === 1 ? ' COLUMN × ' : ' COLUMNS × ') +
+            model.rows +
+            (model.rows === 1 ? ' ROW · ' : ' ROWS · ') +
+            Number(model.size.toFixed(3)) +
+            ' MM TOWERS';
         $('model-heading').textContent = title;
         $('period').textContent = settings.entireYear
             ? $('year').value
@@ -270,13 +307,13 @@ async function update(reframe = false) {
         $('total').textContent = summary.total.toLocaleString();
         $('active').textContent = summary.active;
         $('streak').textContent = summary.longest;
-        $('peak').textContent = `Peak: ${summary.peak.words.toLocaleString()} words`;
-        const exampleHeight = mmPerWord * (scale === 'sqrt' ? 2000 : 4000);
+        $('peak').textContent = `Peak: ${model.peak.toLocaleString()} words`;
+        const exampleHeight = settings.mmPerWord * (scale === 'sqrt' ? 2000 : 4000);
         $('height-note').textContent = '4,000 words = ' + Number(exampleHeight.toPrecision(10)) + ' mm';
         $('scale-help').textContent =
             scale === 'raw'
                 ? 'Twice the words, twice the height.'
-                : 'Square-root scaling gives smaller counts more height and compresses larger counts relative to 1,000 words.';
+                : 'Four times the words, twice the height.';
         stlBuffer = result.buffer;
         if (scene) {
             const geo = new STLLoader().parse(stlBuffer);
@@ -365,15 +402,26 @@ for (const radio of document.querySelectorAll('[name=scale]'))
     radio.onchange = () => {
         update(true);
     };
-for (const id of ['view', 'alignment', 'letters', 'direction']) {
-    $(id).onchange = () => update(id === 'view' || (id === 'alignment' && $('view').value === 'Week'));
+for (const id of [
+    'period-type',
+    'values',
+    'alignment',
+    'letters',
+    'direction',
+    'width-mode',
+    'height-mode',
+]) {
+    $(id).onchange = () => update(id !== 'letters' && id !== 'direction');
 }
-for (const id of ['gap', 'size', 'reference-height'])
+for (const id of ['gap', 'size', 'reference-height', 'fit-width', 'fit-height', 'rows'])
     $(id).oninput = () => {
         ++revision;
         $('download').disabled = true;
         clearTimeout(timer);
-        timer = setTimeout(() => update(id === 'reference-height'), 300);
+        timer = setTimeout(
+            () => update(id !== 'size' && (id !== 'gap' || $('width-mode').value === 'fit')),
+            300,
+        );
     };
 $('range').onchange = () => {
     setCutoff();
@@ -409,9 +457,16 @@ if (!preferences['reference-height'] && previousHeight > 0 && Number.isFinite(pr
     preferences['reference-height'] = String(Number(previousHeight.toPrecision(12)));
 }
 
+if (!preferences.values && preferences.view === 'Week') preferences.values = 'total';
 for (const key of [
     'range',
-    'view',
+    'period-type',
+    'rows',
+    'values',
+    'width-mode',
+    'height-mode',
+    'fit-width',
+    'fit-height',
     'alignment',
     'direction',
     'size',
@@ -427,10 +482,14 @@ for (const key of [
 ]) {
     const input = $(key);
     const initial = input.value;
-    if (typeof preferences[key] === 'string') input.value = preferences[key];
+    if (
+        typeof preferences[key] === 'string' &&
+        (input.type !== 'number' || key === 'gap' || Number(preferences[key]) > 0)
+    )
+        input.value = preferences[key];
     if (!input.value || !input.validity.valid) input.value = initial;
     input.addEventListener('input', () => {
-        if (input.validity.valid && (key !== 'reference-height' || input.valueAsNumber > 0))
+        if (input.validity.valid && (input.type !== 'number' || key === 'gap' || input.valueAsNumber > 0))
             savePreference(key, input.value);
     });
 }

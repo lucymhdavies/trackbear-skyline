@@ -12,35 +12,75 @@ export function startEngine(options) {
     return engine;
 }
 
-export function layout(
-    summary,
-    scale,
-    { size = 2.5, gap = 0, weekly = false, reverse = false, mmPerWord = 0.025 } = {},
-) {
-    const pitch = size + gap;
-    const width = 10 + summary.weeks * pitch - gap;
-    const depth = 10 + (weekly ? 1 : 7) * pitch - gap;
-    const cells = weekly
-        ? Array.from({ length: summary.weeks }, (_, week) => ({ week, day: 0, words: 0 }))
-        : summary.days;
-    if (weekly) {
-        for (const day of summary.days) cells[day.week].words += day.words;
+function position(day, index, period, rows) {
+    if (period === 'week') return { column: day.week, row: day.day };
+    if (period === 'month') {
+        return { column: Number(day.date.slice(5, 7)) - 1, row: Number(day.date.slice(8)) - 1 };
     }
-    if (!Number.isFinite(mmPerWord) || mmPerWord <= 0) throw Error('Enter a positive height ratio.');
-    const towers = cells.map(({ week, day, words }) => {
-        // Both curves intersect at the 1,000-word reference height.
-        const height = mmPerWord * (scale === 'sqrt' ? Math.sqrt(words * 1000) : words);
-        const row = reverse && !weekly ? 6 - day : day;
-        return { x: 5 + week * pitch, y: 5 + row * pitch, height, words };
-    });
-    return {
-        width,
-        depth,
-        size,
-        towers,
-        weekly,
-        height: 10 + Math.max(0, ...towers.map((tower) => tower.height)),
-    };
+    return { column: Math.floor(index / rows), row: index % rows };
+}
+
+export function layout(summary, scale, settings = {}) {
+    const {
+        period = 'week',
+        customRows = 19,
+        values = settings.weekly ? 'total' : 'daily',
+        reverse = false,
+        zigzag = false,
+        gap = 0,
+        mmPerWord = 0.025,
+        fitWidth,
+        fitHeight,
+    } = settings;
+    const groupSize = { day: 1, week: 7, month: 31, custom: customRows }[period];
+    if (!Number.isInteger(groupSize) || groupSize < 1 || groupSize > 366) {
+        throw Error('Choose a whole number of rows from 1 to 366.');
+    }
+    const rows = values === 'total' ? 1 : groupSize;
+    const cells = [];
+    let running = 0;
+    // Accumulate chronologically before applying the physical direction.
+    for (const [index, day] of summary.days.entries()) {
+        const { column, row } = position(day, index, period, groupSize);
+        running += day.words;
+        if (values === 'total' && cells[column]) {
+            cells[column].words += day.words;
+            cells[column].end = day.date;
+            continue;
+        }
+        const backwards = reverse !== (zigzag && column % 2 === 1);
+        const physicalRow = values === 'total' ? 0 : backwards ? rows - 1 - row : row;
+        const words = day.future ? 0 : values === 'cumulative' ? running : day.words;
+        cells.push({
+            column,
+            row: physicalRow,
+            date: day.date,
+            end: day.date,
+            words,
+            daily: day.words,
+            future: day.future,
+            logged: day.logged,
+        });
+    }
+    const columns = cells.at(-1).column + 1;
+    const size = fitWidth == null ? (settings.size ?? 2.5) : (fitWidth - 10 - (columns - 1) * gap) / columns;
+    if (!Number.isFinite(size) || size <= 0 || !Number.isFinite(gap) || gap < 0) {
+        throw Error('Allow more width for the 10 mm of margins and the gaps between towers.');
+    }
+    const pitch = size + gap;
+    const width = 10 + columns * pitch - gap;
+    const depth = 10 + rows * pitch - gap;
+    const peak = Math.max(...cells.map((cell) => cell.words));
+    const curve = (words) => (scale === 'sqrt' ? Math.sqrt(words * 1000) : words);
+    const factor = fitHeight == null ? mmPerWord : fitHeight / curve(peak || 1);
+    if (!Number.isFinite(factor) || factor <= 0) throw Error('Enter a positive tower height.');
+    const towers = cells.map((cell) => ({
+        ...cell,
+        x: 5 + cell.column * pitch,
+        y: 5 + cell.row * pitch,
+        height: curve(cell.words) * factor,
+    }));
+    return { width, depth, size, towers, rows, columns, values, peak, height: 10 + curve(peak) * factor };
 }
 
 export async function generateModel(summary, title, scale, fontData, settings = {}) {

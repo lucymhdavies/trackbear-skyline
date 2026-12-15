@@ -83,7 +83,14 @@ export function summarize(data, project, year, cutoff, alignment = 'Monday', tod
         const date = new Date(ms).toISOString().slice(0, 10),
             words = counts.get(date) || 0,
             i = (ms - origin) / 86400000;
-        days.push({ date, words, logged: counts.has(date), week: Math.floor(i / 7), day: i % 7 });
+        days.push({
+            date,
+            words,
+            future: date > today,
+            logged: counts.has(date),
+            week: Math.floor(i / 7),
+            day: i % 7,
+        });
         total += words;
         if (words) {
             active++;
