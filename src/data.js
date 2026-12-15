@@ -103,11 +103,15 @@ export function summarize(data, project, year, cutoff, alignment = 'Monday', tod
 }
 export function sampleData() {
     const tallies = [];
-    for (let i = 0; i < 180; i++) {
-        const d = new Date(Date.UTC(2026, 0, 1 + i));
-        if (i % 11 === 0) continue;
-        const count = Math.round(45 + Math.abs(Math.sin(i * 1.71)) * 380 + (i % 17 === 0 ? 650 : 0));
-        tallies.push({ date: d.toISOString().slice(0, 10), count, workId: 'sample' });
+    const year = 2026;
+    const start = Date.UTC(year, 0, 1);
+    const end = Date.UTC(year + 1, 0, 1);
+    for (let time = start; time < end; time += 86400000) {
+        const i = tallies.length;
+        const date = new Date(time).toISOString().slice(0, 10);
+        const restDay = i > 0 && i % 11 === 0;
+        const count = restDay ? 0 : Math.round(45 + Math.abs(Math.sin(i * 1.71)) * 380 + (i % 17 === 0 ? 650 : 0));
+        tallies.push({ date, count, workId: 'sample' });
     }
     return { projects: [{ id: 'sample', title: 'A year of little beginnings' }], tallies };
 }

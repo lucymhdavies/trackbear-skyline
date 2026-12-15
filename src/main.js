@@ -103,6 +103,7 @@ function clearError() {
     else $('error').hidden = true;
 }
 function options() {
+    if (!preferences.range) $('range').value = isSample ? 'Entire year' : 'So far this year';
     $('project').replaceChildren();
     for (const p of data.projects) {
         $('project').add(new Option(p.title, p.id));
@@ -269,7 +270,7 @@ async function update(reframe = false) {
             Number($('year').value),
             $('cutoff').value,
             $('alignment').value,
-            today,
+            isSample && settings.entireYear ? $('cutoff').value : today,
         );
         const scale = document.querySelector('[name=scale]:checked').value,
             title = $('title').value.trim();
