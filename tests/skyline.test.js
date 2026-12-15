@@ -250,3 +250,17 @@ test('fitted STL includes the margins, gaps and base in its dimensions', async (
         geo.dispose();
     }
 });
+
+test('horizontal zigzag turns at row ends and keeps the preset footprint', () => {
+    const summary = summarize(data, '1', 2024, '2024-01-11');
+    for (const reverse of [false, true]) {
+        const model = layout(summary, 'raw', {
+            period: 'custom', customRows: 3, values: 'cumulative', across: true, reverse,
+        });
+        assert.deepEqual([model.columns, model.rows], [4, 3]);
+        assert.deepEqual(model.towers.map(t => t.column), [0, 1, 2, 3, 3, 2, 1, 0, 0, 1, 2]);
+        assert.deepEqual(model.towers.map(t => t.row),
+            [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2].map(row => reverse ? 2 - row : row));
+        assert.equal(model.towers[6].words, 2000);
+    }
+});

@@ -228,6 +228,8 @@ function readSettings() {
     const fitHeight = $('height-mode').value === 'fit';
     const single = period === 'day' || values === 'total' || (period === 'custom' && customRows === 1);
     $('direction').parentElement.hidden = single;
+    const across = !single && direction.startsWith('across');
+    $('order-help').hidden = !across;
     $('alignment').parentElement.hidden = period !== 'week';
     $('rows').parentElement.hidden = period !== 'custom';
     $('size').parentElement.hidden = fitWidth;
@@ -248,6 +250,7 @@ function readSettings() {
         mmPerWord: $('reference-height').valueAsNumber / 1000,
         reverse: direction.endsWith('back'),
         zigzag: direction.startsWith('snake'),
+        across,
         inset: $('letters').value === 'Inset',
         entireYear: $('range').value === 'Entire year',
     };

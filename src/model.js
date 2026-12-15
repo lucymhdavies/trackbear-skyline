@@ -26,7 +26,7 @@ export function layout(summary, scale, settings = {}) {
         customRows = 19,
         values = settings.weekly ? 'total' : 'daily',
         reverse = false,
-        zigzag = false,
+        zigzag = false, across = false,
         gap = 0,
         mmPerWord = 0.025,
         fitWidth,
@@ -63,6 +63,15 @@ export function layout(summary, scale, settings = {}) {
         });
     }
     const columns = cells.at(-1).column + 1;
+    // Keep the preset footprint and lay dates along a continuous horizontal path.
+    if (across && rows > 1) {
+        for (const [index, cell] of cells.entries()) {
+            const row = Math.floor(index / columns);
+            const offset = index % columns;
+            cell.row = reverse ? rows - 1 - row : row;
+            cell.column = row % 2 === 0 ? offset : columns - 1 - offset;
+        }
+    }
     const size = fitWidth == null ? (settings.size ?? 2.5) : (fitWidth - 10 - (columns - 1) * gap) / columns;
     if (!Number.isFinite(size) || size <= 0 || !Number.isFinite(gap) || gap < 0) {
         throw Error('Allow more width for the 10 mm of margins and the gaps between towers.');
