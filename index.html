@@ -98,16 +98,37 @@
                         <span>02</span>
                         <h2>Make it yours</h2>
                     </div>
+                    <details class="appearance" open>
+                        <summary>Presets</summary>
+                        <div class="presets">
+                            <button type="button" id="weekly-preset">
+                                gh-skyline inspired
+                                <small>Daily words in weekly columns · square-root height</small>
+                            </button>
+                            <button type="button" id="monthly-preset">
+                                Staircase
+                                <small>Running total in zigzag monthly rows · raw words</small>
+                            </button>
+                        </div>
+                    </details>
                     <details class="appearance">
                         <summary>Calendar layout</summary>
                         <div class="settings-grid">
                             <div class="field">
-                                <label for="period-type">Each column represents</label>
+                                <label for="period-type">Calendar arrangement</label>
                                 <select id="period-type">
                                     <option value="day">Day · 1 row</option>
                                     <option value="week" selected>Week · 7 rows</option>
-                                    <option value="month">Month · 31 rows</option>
+                                    <option value="month">Month per column · 31 rows</option>
+                                    <option value="monthlyRows">Month per row · zigzag</option>
                                     <option value="custom">Custom</option>
+                                </select>
+                            </div>
+                            <div class="field" hidden>
+                                <label for="month-start">January starts</label>
+                                <select id="month-start">
+                                    <option value="front">Front left</option>
+                                    <option value="back">Back left</option>
                                 </select>
                             </div>
                             <div class="field">
@@ -148,7 +169,9 @@
                                     <option value="across-front">Zigzag left to right · front first</option>
                                     <option value="across-back">Zigzag left to right · back first</option>
                                 </select>
-                                <small id="order-help" hidden>Dates run across rows. The calendar preset sets the grid dimensions.</small>
+                                <small id="order-help" hidden>
+                                    Dates run across rows. The calendar preset sets the grid dimensions.
+                                </small>
                             </div>
                         </div>
                     </details>

@@ -172,11 +172,25 @@ function renderCalendar() {
         : 'Select a day to see its words';
     chart.style.setProperty('--columns', model.columns);
     chart.style.setProperty('--rows', model.rows);
+    const monthRows = new Map();
     for (const tower of model.towers) {
         const button = document.createElement('button');
         button.type = 'button';
         button.style.gridColumn = tower.column + 1;
-        button.style.gridRow = model.rows - tower.row;
+        let parent = chart;
+        if (model.monthlyRows) {
+            if (!monthRows.has(tower.row)) {
+                const row = document.createElement('div');
+                row.className = 'month-row';
+                row.style.gridRow = model.rows - tower.row;
+                row.style.gridTemplateColumns = 'repeat(' + tower.days + ', minmax(0, 1fr))';
+                chart.append(row);
+                monthRows.set(tower.row, row);
+            }
+            parent = monthRows.get(tower.row);
+        } else {
+            button.style.gridRow = model.rows - tower.row;
+        }
         const range = tower.date === tower.end ? tower.date : tower.date + ' – ' + tower.end;
         let detail = tower.words.toLocaleString() + ' words';
         if (cumulative)
@@ -186,7 +200,9 @@ function renderCalendar() {
                 tower.words.toLocaleString() +
                 ' to date';
         if (model.values === 'daily' && !tower.logged) detail += ' · no entry';
-        button.title = range + ' · ' + (tower.future ? 'Future date' : detail);
+        if (tower.future)
+            detail = cumulative ? tower.words.toLocaleString() + ' carried forward' : 'Future date';
+        button.title = range + ' · ' + detail;
         button.setAttribute('aria-label', button.title);
         if (always) button.setAttribute('aria-pressed', pinned.has(tower.date));
         if (tower.future) button.className = 'future';
@@ -214,7 +230,7 @@ function renderCalendar() {
             button.setAttribute('aria-pressed', pinned.has(tower.date));
             highlight();
         };
-        chart.append(button);
+        parent.append(button);
     }
     highlight();
 }
@@ -227,8 +243,13 @@ function readSettings() {
     const fitWidth = $('width-mode').value === 'fit';
     const fitHeight = $('height-mode').value === 'fit';
     const single = period === 'day' || values === 'total' || (period === 'custom' && customRows === 1);
-    $('direction').parentElement.hidden = single;
-    const across = !single && direction.startsWith('across');
+    const monthly = period === 'monthlyRows';
+    $('month-start').parentElement.hidden = !monthly || single;
+    $('direction').parentElement.hidden = single || monthly;
+    $('size').previousElementSibling.textContent =
+        monthly && !single ? '31-day month tower width (mm)' : 'Tower width (mm)';
+    $('values').querySelector('[value="total"]').textContent = monthly ? 'Monthly total' : 'Column total';
+    const across = !monthly && !single && direction.startsWith('across');
     $('order-help').hidden = !across;
     $('alignment').parentElement.hidden = period !== 'week';
     $('rows').parentElement.hidden = period !== 'custom';
@@ -248,7 +269,7 @@ function readSettings() {
         fitWidth: fitWidth ? $('fit-width').valueAsNumber : null,
         fitHeight: fitHeight ? $('fit-height').valueAsNumber : null,
         mmPerWord: $('reference-height').valueAsNumber / 1000,
-        reverse: direction.endsWith('back'),
+        reverse: monthly ? $('month-start').value === 'back' : direction.endsWith('back'),
         zigzag: direction.startsWith('snake'),
         across,
         inset: $('letters').value === 'Inset',
@@ -297,13 +318,14 @@ async function update(reframe = false) {
         reframe ||= !model;
         summary = next;
         model = result;
-        $('caption').textContent =
-            model.columns +
-            (model.columns === 1 ? ' COLUMN × ' : ' COLUMNS × ') +
-            model.rows +
-            (model.rows === 1 ? ' ROW · ' : ' ROWS · ') +
-            Number(model.size.toFixed(3)) +
-            ' MM TOWERS';
+        $('caption').textContent = model.monthlyRows
+            ? model.rows + (model.rows === 1 ? ' MONTH · ' : ' MONTHS · ') + model.towers.length + ' DAYS'
+            : model.columns +
+              (model.columns === 1 ? ' COLUMN × ' : ' COLUMNS × ') +
+              model.rows +
+              (model.rows === 1 ? ' ROW · ' : ' ROWS · ') +
+              Number(model.size.toFixed(3)) +
+              ' MM TOWERS';
         $('model-heading').textContent = title;
         $('period').textContent = settings.entireYear
             ? $('year').value
@@ -408,6 +430,7 @@ for (const radio of document.querySelectorAll('[name=scale]'))
     };
 for (const id of [
     'period-type',
+    'month-start',
     'values',
     'alignment',
     'letters',
@@ -447,7 +470,10 @@ try {
 }
 
 function savePreference(key, value) {
-    preferences[key] = value;
+    savePreferences({ [key]: value });
+}
+function savePreferences(changes) {
+    Object.assign(preferences, changes);
     try {
         localStorage.setItem(preferenceKey, JSON.stringify(preferences));
     } catch {
@@ -465,6 +491,7 @@ if (!preferences.values && preferences.view === 'Week') preferences.values = 'to
 for (const key of [
     'range',
     'period-type',
+    'month-start',
     'rows',
     'values',
     'width-mode',
@@ -507,6 +534,41 @@ $('cutoff').addEventListener('change', () => {
     }
 });
 colourModel();
+function applyPreset(scale, calendar, height) {
+    const preset = {
+        ...calendar,
+        'width-mode': 'fixed',
+        size: '2.5',
+        gap: '0',
+        'height-mode': 'fixed',
+        'reference-height': height,
+    };
+    for (const [key, value] of Object.entries(preset)) $(key).value = value;
+    document.querySelector('[name=scale][value=' + scale + ']').checked = true;
+    savePreferences({ ...preset, scale });
+    update(true);
+}
+$('weekly-preset').onclick = () =>
+    applyPreset(
+        'sqrt',
+        {
+            'period-type': 'week',
+            alignment: 'Sunday',
+            direction: 'back',
+            values: 'daily',
+        },
+        '25',
+    );
+$('monthly-preset').onclick = () =>
+    applyPreset(
+        'raw',
+        {
+            'period-type': 'monthlyRows',
+            'month-start': 'front',
+            values: 'cumulative',
+        },
+        '1',
+    );
 $('sample').onclick = () => {
     data = sampleData();
     isSample = true;

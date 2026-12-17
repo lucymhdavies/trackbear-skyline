@@ -47,7 +47,7 @@ export function drawOutlines(mesh, model, indices) {
     for (const index of new Set(indices)) {
         const tower = model.towers[index];
         if (!tower) continue;
-        const box = new THREE.BoxGeometry(model.size, model.size, tower.height || 0.02);
+        const box = new THREE.BoxGeometry(tower.width, model.size, tower.height || 0.02);
         const edges = new THREE.EdgesGeometry(box);
         box.dispose();
         const line = new THREE.LineSegments(
@@ -58,7 +58,7 @@ export function drawOutlines(mesh, model, indices) {
                 transparent: true,
             }),
         );
-        line.position.set(tower.x + model.size / 2, tower.y + model.size / 2, tower.height / 2);
+        line.position.set(tower.x + tower.width / 2, tower.y + model.size / 2, tower.height / 2);
         mesh.add(line);
     }
 }

@@ -255,12 +255,75 @@ test('horizontal zigzag turns at row ends and keeps the preset footprint', () =>
     const summary = summarize(data, '1', 2024, '2024-01-11');
     for (const reverse of [false, true]) {
         const model = layout(summary, 'raw', {
-            period: 'custom', customRows: 3, values: 'cumulative', across: true, reverse,
+            period: 'custom',
+            customRows: 3,
+            values: 'cumulative',
+            across: true,
+            reverse,
         });
         assert.deepEqual([model.columns, model.rows], [4, 3]);
-        assert.deepEqual(model.towers.map(t => t.column), [0, 1, 2, 3, 3, 2, 1, 0, 0, 1, 2]);
-        assert.deepEqual(model.towers.map(t => t.row),
-            [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2].map(row => reverse ? 2 - row : row));
+        assert.deepEqual(
+            model.towers.map((t) => t.column),
+            [0, 1, 2, 3, 3, 2, 1, 0, 0, 1, 2],
+        );
+        assert.deepEqual(
+            model.towers.map((t) => t.row),
+            [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2].map((row) => (reverse ? 2 - row : row)),
+        );
         assert.equal(model.towers[6].words, 2000);
     }
+});
+
+import { sampleData } from '../src/data.js';
+const stairs = { period: 'monthlyRows', values: 'cumulative', mmPerWord: 0.001 };
+test('calendar months fill equal spans and turn at the edges, including leap years', () => {
+    for (const year of [2024, 2026]) {
+        const s = summarize(
+            { tallies: [{ date: year + '-01-01', count: 1000 }] },
+            'all',
+            year,
+            year + '-12-31',
+            'Monday',
+            year + '-02-15',
+        );
+        for (const gap of [0, 0.4]) {
+            const m = layout(s, 'raw', { ...stairs, entireYear: true, gap, fitWidth: gap ? 120 : null });
+            assert.equal(m.rows, 12);
+            assert.ok(Math.abs(m.width - (gap ? 120 : 87.5)) < 1e-8);
+            assert.ok(m.towers.every((t) => t.height === 1));
+            for (let i = 0; i < 12; i++) {
+                const row = m.towers.filter((t) => t.row === i);
+                assert.equal(row.length, new Date(Date.UTC(year, i + 1, 0)).getUTCDate());
+                if (i % 2) row.reverse();
+                assert.equal(row[0].x, 5);
+                assert.ok(Math.abs(row.at(-1).x + row.at(-1).width - (m.width - 5)) < 1e-8);
+                row.slice(1).forEach((t, j) =>
+                    assert.ok(Math.abs(t.x - row[j].x - row[j].width - gap) < 1e-8),
+                );
+            }
+        }
+    }
+});
+test('partial February keeps the same day positions as a complete year', () => {
+    const partial = layout(summarize(data, '1', 2024, '2024-02-15'), 'raw', stairs);
+    const full = layout(summarize(data, '1', 2024, '2024-12-31'), 'raw', stairs);
+    assert.equal(partial.rows, 2);
+    assert.deepEqual(partial.towers, full.towers.slice(0, 46));
+    assert.equal(partial.towers.at(-1).column, 14);
+});
+test('staircase STL reaches its peak at the back left', async () => {
+    const s = summarize(sampleData(), 'all', 2026, '2026-12-31');
+    const m = await generateModel(s, 'Test', 'raw', JSON.parse(fs.readFileSync('public/model-font.json')), {
+        ...stairs,
+        entireYear: true,
+    });
+    const geo = new STLLoader().parse(m.buffer);
+    const pos = geo.attributes.position;
+    assert.ok(pos.array.every(Number.isFinite));
+    assert.ok(
+        Array.from({ length: pos.count }, (_, i) => i).some(
+            (i) => pos.getX(i) === 5 && pos.getY(i) === 35 && Math.abs(pos.getZ(i) - s.total / 1000) < 0.001,
+        ),
+    );
+    geo.dispose();
 });
