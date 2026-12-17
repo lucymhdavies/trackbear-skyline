@@ -327,3 +327,34 @@ test('staircase STL reaches its peak at the back left', async () => {
     );
     geo.dispose();
 });
+
+import { arGeometry } from '../src/ar.js';
+test('AR uses metres, places the base on the floor and preserves the STL and finishes', async () => {
+    const s = summarize(data, '1', 2024, '2024-01-08');
+    const m = await generateModel(s, 'Test', 'raw', JSON.parse(fs.readFileSync('public/model-font.json')));
+    const original = m.buffer.slice(0);
+    for (const gradient of ['Solid', 'Bottom to top', 'Front to back']) {
+        const geo = arGeometry(m.buffer, m, { gradient, separate: true });
+        geo.computeBoundingBox();
+        const { min, max } = geo.boundingBox;
+        assert.ok(Math.abs(min.y) < 1e-8);
+        assert.ok(Math.abs(max.y - m.height / 1000) < 1e-7);
+        assert.ok(Math.abs(max.x - min.x - m.width / 1000) < 1e-7);
+        assert.ok(Math.abs(max.z - min.z - m.printDepth / 1000) < 1e-7);
+        const { uv, position } = geo.attributes;
+        for (let i = 0; i < position.count; i++) {
+            if (position.getY(i) < 0.00999) assert.equal(uv.getX(i), 0.875);
+            if (position.getY(i) > 0.01001) {
+                const fraction =
+                    gradient === 'Solid'
+                        ? 0
+                        : gradient === 'Bottom to top'
+                          ? (position.getY(i) * 1000 - 10) / (m.height - 10)
+                          : 0.5 - (position.getZ(i) * 1000) / m.depth;
+                assert.ok(Math.abs(uv.getX(i) - (32.5 + 255 * fraction) / 512) < 1e-6);
+            }
+        }
+        geo.dispose();
+    }
+    assert.deepEqual(m.buffer, original);
+});

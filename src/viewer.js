@@ -2,6 +2,16 @@ import * as THREE from 'three';
 
 const field = (id) => document.getElementById(id);
 
+export function readFinish() {
+    return {
+        gradient: field('gradient').value,
+        separate: field('base').value !== 'Match towers',
+        start: new THREE.Color(field('first').value),
+        end: new THREE.Color(field('last').value),
+        base: new THREE.Color(field('base-colour').value),
+    };
+}
+
 export function colourModel(mesh, model) {
     const gradient = field('gradient').value;
     const separate = field('base').value !== 'Match towers';
@@ -10,15 +20,23 @@ export function colourModel(mesh, model) {
     field('first').previousElementSibling.textContent =
         gradient === 'Solid' ? 'Tower colour' : 'Start colour';
     if (!mesh) return;
-    const start = new THREE.Color(field('first').value);
-    const end = new THREE.Color(field('last').value);
-    const base = new THREE.Color(field('base-colour').value);
+    const finish = readFinish();
     const colour = new THREE.Color();
     const positions = mesh.geometry.attributes.position;
     const attribute =
         mesh.geometry.getAttribute('color') ??
         new THREE.BufferAttribute(new Float32Array(positions.count * 3), 3);
     const colours = attribute.array;
+    eachColour(mesh.geometry, model, finish, (j, amount, onBase) => {
+        colour.copy(finish.start).lerp(finish.end, amount);
+        (onBase ? finish.base : colour).toArray(colours, j * 3);
+    });
+    attribute.needsUpdate = true;
+    mesh.geometry.setAttribute('color', attribute);
+}
+
+export function eachColour(geometry, model, { gradient, separate }, visit) {
+    const positions = geometry.attributes.position;
     for (let i = 0; i < positions.count; i += 3) {
         const onBase =
             separate && Math.max(positions.getZ(i), positions.getZ(i + 1), positions.getZ(i + 2)) <= 0;
@@ -29,12 +47,9 @@ export function colourModel(mesh, model) {
                     ? positions.getZ(j) / Math.max(0.01, model.height - 10)
                     : (positions.getZ(j) + 10) / model.height;
             if (gradient === 'Front to back') amount = positions.getY(j) / model.depth;
-            colour.copy(start).lerp(end, THREE.MathUtils.clamp(amount, 0, 1));
-            (onBase ? base : colour).toArray(colours, j * 3);
+            visit(j, THREE.MathUtils.clamp(amount, 0, 1), onBase);
         }
     }
-    attribute.needsUpdate = true;
-    mesh.geometry.setAttribute('color', attribute);
 }
 
 export function drawOutlines(mesh, model, indices) {

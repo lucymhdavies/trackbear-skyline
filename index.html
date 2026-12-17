@@ -83,7 +83,19 @@
                         <span id="model-heading">Little beginnings</span>
                         <span class="sample-badge" id="sample-badge">SAMPLE DATA</span>
                     </div>
-                    <div id="viewport">
+                    <div id="viewport" aria-label="Skyline preview" role="region">
+                        <div class="preview-tools">
+                            <span id="preview-size"></span>
+                            <button id="prepare-ar" type="button" hidden disabled>Prepare AR</button>
+                            <a id="quick-look" rel="ar" aria-label="View in your space" hidden>
+                                <img
+                                    alt=""
+                                    src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M8 1L15 4.5V11.5L8 15L1 11.5V4.5Z M1 4.5L8 8L15 4.5 M8 8V15' stroke='white' fill='none'/%3E%3C/svg%3E"
+                                />
+                            </a>
+                            <button id="fullscreen" type="button" hidden>Fullscreen</button>
+                        </div>
+                        <div id="ar-status" role="status"></div>
                         <div id="loading" role="status">Building your skyline…</div>
                         <div class="view-bottom">
                             <span>Drag to rotate · Pinch or scroll to zoom</span>

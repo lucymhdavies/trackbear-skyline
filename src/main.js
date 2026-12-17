@@ -1,3 +1,4 @@
+import { setupAR, setupFullscreen } from './preview.js';
 import { colourModel, drawOutlines } from './viewer.js';
 import './style.css';
 import * as THREE from 'three';
@@ -39,6 +40,7 @@ let data = sampleData(),
     camera,
     controls,
     scene;
+const invalidateAR = setupAR(() => ({ buffer: stlBuffer, model }));
 const today = new Date().toLocaleDateString('en-CA');
 const fontPromise = fetch('./model-font.json').then((r) => {
     if (!r.ok) throw Error('The model font could not load. Please refresh.');
@@ -69,11 +71,23 @@ try {
     controls.maxPolarAngle = Math.PI * 0.88;
     new ResizeObserver(() => {
         const { width, height } = $('viewport').getBoundingClientRect();
-        renderer.setSize(width, height);
+        if (!width || !height) return;
+        const oldDistance = model && framingDistance();
+        renderer.setSize(width, height, false);
         camera.aspect = width / height;
+        if (model) {
+            const distance = framingDistance();
+            camera.position
+                .sub(controls.target)
+                .multiplyScalar(distance / oldDistance)
+                .add(controls.target);
+            controls.maxDistance = distance * 6;
+            camera.far = distance * 12;
+            controls.update();
+        }
         camera.updateProjectionMatrix();
-        reset();
     }).observe($('viewport'));
+    setupFullscreen();
     renderer.setAnimationLoop(() => {
         controls.update();
         renderer.render(scene, camera);
@@ -81,10 +95,14 @@ try {
 } catch (e) {
     showError('3D preview needs WebGL in your browser. You can still generate and download an STL.');
 }
+function framingDistance() {
+    const { width, depth, height } = model;
+    return Math.max(((width + depth * 0.2) * 1.95) / camera.aspect, 2.2 * height + 1.65 * depth);
+}
 function reset() {
     if (!camera || !model) return;
     const { width, depth, height } = model;
-    const distance = Math.max(((width + depth * 0.2) * 1.95) / camera.aspect, 2.2 * height + 1.65 * depth);
+    const distance = framingDistance();
     camera.far = distance * 12;
     camera.updateProjectionMatrix();
     controls.maxDistance = distance * 6;
@@ -281,6 +299,7 @@ async function update(reframe = false) {
     clearTimeout(timer);
     stlBuffer = null;
     $('download').disabled = true;
+    invalidateAR();
     clearError();
     try {
         if (!$('cutoff').value) throw Error('Choose a cutoff date.');
@@ -363,6 +382,8 @@ async function update(reframe = false) {
             .join(' × ');
         $('loading').hidden = true;
         $('download').disabled = false;
+        $('preview-size').textContent = dimensions + ' mm';
+        invalidateAR();
         $('file-meta').textContent =
             `${dimensions} mm · ${(stlBuffer.byteLength / 1e6).toFixed(2)} MB · ${result.triangles.toLocaleString()} triangles`;
     } catch (e) {
@@ -421,6 +442,7 @@ $('cutoff').onchange = () => update(true);
 $('title').oninput = () => {
     ++revision;
     $('download').disabled = true;
+    invalidateAR();
     clearTimeout(timer);
     timer = setTimeout(() => update(), 300);
 };
@@ -444,6 +466,7 @@ for (const id of ['gap', 'size', 'reference-height', 'fit-width', 'fit-height', 
     $(id).oninput = () => {
         ++revision;
         $('download').disabled = true;
+        invalidateAR();
         clearTimeout(timer);
         timer = setTimeout(
             () => update(id !== 'size' && (id !== 'gap' || $('width-mode').value === 'fit')),
@@ -458,7 +481,10 @@ $('outlines').onchange = () => {
     if (summary) renderCalendar();
 };
 for (const id of ['gradient', 'base', 'first', 'last', 'base-colour']) {
-    $(id).oninput = () => colourModel(mesh, model);
+    $(id).oninput = () => {
+        colourModel(mesh, model);
+        invalidateAR();
+    };
 }
 const preferenceKey = 'writing-skyline.preferences.v1';
 const preferences = {};
